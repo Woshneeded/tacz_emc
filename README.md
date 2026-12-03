@@ -1,5 +1,7 @@
 # TaCZ&projectE兼容 (TaCZ&projectE Compat)
 
+**中文 | [English](README_EN.md)**
+
 让 [TaCZ 枪械工坊（Timeless and Classics Guns）](https://www.mcmod.cn/class/4794.html) 的枪械、配件、弹药与 [等价交换重制版（ProjectE）](https://www.mcmod.cn/class/1632.html) 的 EMC 系统兼容的 Forge 1.20.1 模组。
 
 - **Minecraft**: 1.20.1 / **Forge**: 47.x
