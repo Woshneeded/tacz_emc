@@ -1,0 +1,269 @@
+package com.klammeer11.tacz_emc;
+
+import com.tacz.guns.api.TimelessAPI;
+import com.tacz.guns.api.item.IAmmo;
+import com.tacz.guns.api.item.IAmmoBox;
+import com.tacz.guns.api.item.IAttachment;
+import com.tacz.guns.api.item.IGun;
+import com.tacz.guns.api.item.attachment.AttachmentType;
+import com.tacz.guns.init.ModItems;
+import com.tacz.guns.resource.index.CommonGunIndex;
+import moze_intel.projecte.api.ItemInfo;
+import moze_intel.projecte.api.nbt.INBTProcessor;
+import moze_intel.projecte.emc.EMCMappingHandler;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+
+/**
+ * Runtime EMC recalculation for TaCZ items (implements ProjectE's INBTProcessor).
+ *
+ * <p>ProjectE prices EMC graph nodes built from <b>identity NBT</b> only
+ * (e.g. {@code {GunId:"tacz:ak47"}} — see TaczEmcMapper). A stack actually held by a player
+ * carries much more NBT (installed attachments, loaded ammo, ammo box contents), so ProjectE
+ * calls {@link #recalculateEMC} whenever it needs the live value of such a stack.
+ * This class resolves the identity-only node's price and adds attachments + bullet count.
+ *
+ * <p>{@link #getPersistentNBT} strips a stack down to its identity NBT, which is what
+ * players "learn" in the transmutation table — one learned entry per gun/ammo/attachment model.
+ *
+ * <p>⚠️ Version coupling: {@code EMCMappingHandler.getStoredEmcValue} lives in ProjectE's
+ * <b>internal</b> {@code emc} package, not the public {@code api} package. A ProjectE update
+ * that moves this class will break compilation — replace it with a public API or reflection then.
+ */
+@moze_intel.projecte.api.nbt.NBTProcessor(priority = 100, requiredMods = "tacz")
+public class TaczNbtProcessor implements INBTProcessor {
+
+    @Override
+    public String getName() {
+        return "TaCZNBTProcessor";
+    }
+
+    @Override
+    public String getDescription() {
+        return "Processes TaCZ gun/ammo/attachment NBT for EMC calculation";
+    }
+
+    @Override
+    public long recalculateEMC(ItemInfo info, long currentEmc) throws ArithmeticException {
+        ItemStack stack = info.createStack();
+
+        // Check if it's a gun
+        IGun gun = IGun.getIGunOrNull(stack);
+        if (gun != null) {
+            return calculateGunEmc(stack, gun, info);
+        }
+
+        // Check if it's an ammo box
+        if (stack.getItem() instanceof IAmmoBox) {
+            return calculateAmmoBoxEmc(stack, info);
+        }
+
+        // For ammo and attachments, just return the base value
+        // (they don't have dynamic NBT beyond their identity)
+        return currentEmc;
+    }
+
+    private long calculateGunEmc(ItemStack stack, IGun gun, ItemInfo info) {
+        // Start with base gun value (identity-only NBT lookup)
+        CompoundTag identityNbt = new CompoundTag();
+        ResourceLocation gunId = gun.getGunId(stack);
+        if (gunId == null) {
+            return 0;
+        }
+        identityNbt.putString("GunId", gunId.toString());
+        ItemInfo baseInfo = ItemInfo.fromItem(stack.getItem(), identityNbt);
+        long baseValue = EMCMappingHandler.getStoredEmcValue(baseInfo);
+
+        if (baseValue <= 0) {
+            return 0;
+        }
+
+        long totalValue = baseValue;
+
+        // Add attachment values
+        for (AttachmentType type : AttachmentType.values()) {
+            if (type == AttachmentType.NONE) {
+                continue;
+            }
+
+            ItemStack attachment = gun.getAttachment(stack, type);
+            if (attachment == null || attachment.isEmpty()) {
+                continue;
+            }
+
+            // Skip virtual OEM attachments
+            CompoundTag attTag = attachment.getTag();
+            if (attTag != null && attTag.getBoolean("VirtualOemAttachment")) {
+                continue;
+            }
+
+            // Look up attachment value
+            IAttachment iAtt = IAttachment.getIAttachmentOrNull(attachment);
+            if (iAtt == null) {
+                continue;
+            }
+
+            ResourceLocation attId = iAtt.getAttachmentId(attachment);
+            if (attId == null) {
+                continue;
+            }
+
+            CompoundTag attIdentityNbt = new CompoundTag();
+            attIdentityNbt.putString("AttachmentId", attId.toString());
+            ItemInfo attInfo = ItemInfo.fromItem(attachment.getItem(), attIdentityNbt);
+            long attValue = EMCMappingHandler.getStoredEmcValue(attInfo);
+
+            if (attValue > 0) {
+                totalValue = Math.addExact(totalValue, attValue);
+            }
+        }
+
+        // Add ammo value
+        int ammoCount = gun.getCurrentAmmoCount(stack);
+        boolean hasBulletInBarrel = gun.hasBulletInBarrel(stack);
+        if (hasBulletInBarrel) {
+            ammoCount++;
+        }
+
+        if (ammoCount > 0) {
+            // Look up gun data to find ammo type
+            CommonGunIndex gunIndex = TimelessAPI.getCommonGunIndex(gunId).orElse(null);
+            if (gunIndex != null) {
+                ResourceLocation ammoId = gunIndex.getGunData().getAmmoId();
+                if (ammoId != null) {
+                    // Look up per-bullet EMC value
+                    CompoundTag ammoIdentityNbt = new CompoundTag();
+                    ammoIdentityNbt.putString("AmmoId", ammoId.toString());
+                    ItemInfo ammoInfo = ItemInfo.fromItem(ModItems.AMMO.get(), ammoIdentityNbt);
+                    long perBulletValue = EMCMappingHandler.getStoredEmcValue(ammoInfo);
+
+                    if (perBulletValue > 0) {
+                        totalValue = Math.addExact(totalValue, Math.multiplyExact(perBulletValue, ammoCount));
+                    }
+                }
+            }
+        }
+
+        return totalValue;
+    }
+
+    private long calculateAmmoBoxEmc(ItemStack stack, ItemInfo info) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null) {
+            return 0;
+        }
+
+        // Creative boxes are worth 0
+        if (tag.getBoolean("Creative") || tag.getBoolean("AllTypeCreative")) {
+            return 0;
+        }
+
+        // Get base box value (identity-only NBT with Level only)
+        int level = tag.getInt("Level");
+        CompoundTag identityNbt = new CompoundTag();
+        identityNbt.putInt("Level", level);
+
+        ItemInfo baseInfo = ItemInfo.fromItem(stack.getItem(), identityNbt);
+        long baseValue = EMCMappingHandler.getStoredEmcValue(baseInfo);
+
+        if (baseValue <= 0) {
+            return 0;
+        }
+
+        // Get ammo count
+        int ammoCount = tag.getInt("AmmoCount");
+        if (ammoCount <= 0) {
+            return baseValue;
+        }
+
+        // Look up per-bullet value
+        String ammoIdStr = tag.getString("AmmoId");
+        if (ammoIdStr.isEmpty()) {
+            return baseValue;
+        }
+
+        CompoundTag ammoIdentityNbt = new CompoundTag();
+        ammoIdentityNbt.putString("AmmoId", ammoIdStr);
+        ItemInfo ammoInfo = ItemInfo.fromItem(ModItems.AMMO.get(), ammoIdentityNbt);
+        long perBulletValue = EMCMappingHandler.getStoredEmcValue(ammoInfo);
+
+        if (perBulletValue > 0) {
+            return Math.addExact(baseValue, Math.multiplyExact(perBulletValue, ammoCount));
+        }
+
+        return baseValue;
+    }
+
+    /**
+     * Strip runtime NBT down to identity-only NBT. ProjectE stores learned knowledge
+     * per (item, persistent NBT) pair, so this makes every player learn the *model*
+     * (e.g. bare AK-47) instead of the exact configured instance they picked up.
+     * The live EMC of a configured gun is produced by recalculateEMC at query time.
+     */
+    @Override
+    public CompoundTag getPersistentNBT(ItemInfo info) {
+        ItemStack stack = info.createStack();
+
+        // Check if it's a gun
+        IGun gun = IGun.getIGunOrNull(stack);
+        if (gun != null) {
+            ResourceLocation gunId = gun.getGunId(stack);
+            if (gunId != null) {
+                CompoundTag nbt = new CompoundTag();
+                nbt.putString("GunId", gunId.toString());
+                return nbt;
+            }
+        }
+
+        // Check if it's ammo
+        IAmmo ammo = IAmmo.getIAmmoOrNull(stack);
+        if (ammo != null) {
+            ResourceLocation ammoId = ammo.getAmmoId(stack);
+            if (ammoId != null) {
+                CompoundTag nbt = new CompoundTag();
+                nbt.putString("AmmoId", ammoId.toString());
+                return nbt;
+            }
+        }
+
+        // Check if it's an attachment
+        IAttachment attachment = IAttachment.getIAttachmentOrNull(stack);
+        if (attachment != null) {
+            ResourceLocation attId = attachment.getAttachmentId(stack);
+            if (attId != null) {
+                CompoundTag nbt = new CompoundTag();
+                nbt.putString("AttachmentId", attId.toString());
+                return nbt;
+            }
+        }
+
+        // Check if it's an ammo box
+        if (stack.getItem() instanceof IAmmoBox) {
+            CompoundTag tag = stack.getTag();
+            if (tag != null && tag.contains("Level")) {
+                CompoundTag nbt = new CompoundTag();
+                nbt.putInt("Level", tag.getInt("Level"));
+                return nbt;
+            }
+        }
+
+        // Check for lrtactical items
+        CompoundTag lrtNbt = LrtacticalIntegration.extractIdentityNbt(stack);
+        if (lrtNbt != null) {
+            return lrtNbt;
+        }
+
+        return null;
+    }
+
+    @Override
+    public boolean hasPersistentNBT() {
+        return true;
+    }
+
+    @Override
+    public boolean usePersistentNBT() {
+        return true;
+    }
+}

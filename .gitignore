@@ -1,0 +1,28 @@
+# Build outputs
+build/
+out/
+
+# Compile-time dependency jars (see libs/README.txt)
+libs/*.jar
+
+# Gradle caches and local state
+.gradle/
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+
+# Local run directory (dev client)
+run/
+
+# OS junk
+Thumbs.db
+.DS_Store
+
+# Decompilation scratch work
+build/pe_decompile/
