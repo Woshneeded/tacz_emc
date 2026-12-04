@@ -151,11 +151,13 @@ public class TaczNbtProcessor implements INBTProcessor {
     private long calculateAmmoBoxEmc(ItemStack stack, ItemInfo info) {
         CompoundTag tag = stack.getTag();
         if (tag == null) {
+            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] no tag -> returning 0");
             return 0;
         }
 
         // Creative boxes are worth 0
         if (tag.getBoolean("Creative") || tag.getBoolean("AllTypeCreative")) {
+            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] creative box -> returning 0");
             return 0;
         }
 
@@ -166,20 +168,24 @@ public class TaczNbtProcessor implements INBTProcessor {
 
         ItemInfo baseInfo = ItemInfo.fromItem(stack.getItem(), identityNbt);
         long baseValue = EMCMappingHandler.getStoredEmcValue(baseInfo);
+        TaczEmcMod.LOGGER.info("[AmmoBoxEMC] level={}, baseValue={}, fullNBT={}", level, baseValue, tag);
 
         if (baseValue <= 0) {
+            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] baseValue<=0 -> returning 0");
             return 0;
         }
 
         // Get ammo count
         int ammoCount = tag.getInt("AmmoCount");
         if (ammoCount <= 0) {
+            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] ammoCount={} -> returning baseValue {}", ammoCount, baseValue);
             return baseValue;
         }
 
         // Look up per-bullet value
         String ammoIdStr = tag.getString("AmmoId");
         if (ammoIdStr.isEmpty()) {
+            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] empty AmmoId -> returning baseValue {}", baseValue);
             return baseValue;
         }
 
@@ -187,11 +193,16 @@ public class TaczNbtProcessor implements INBTProcessor {
         ammoIdentityNbt.putString("AmmoId", ammoIdStr);
         ItemInfo ammoInfo = ItemInfo.fromItem(ModItems.AMMO.get(), ammoIdentityNbt);
         long perBulletValue = EMCMappingHandler.getStoredEmcValue(ammoInfo);
+        TaczEmcMod.LOGGER.info("[AmmoBoxEMC] ammoId={}, count={}, perBullet={} (query: tacz:ammo{})",
+                ammoIdStr, ammoCount, perBulletValue, ammoIdentityNbt);
 
         if (perBulletValue > 0) {
-            return Math.addExact(baseValue, Math.multiplyExact(perBulletValue, ammoCount));
+            long total = Math.addExact(baseValue, Math.multiplyExact(perBulletValue, ammoCount));
+            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] -> returning {}", total);
+            return total;
         }
 
+        TaczEmcMod.LOGGER.info("[AmmoBoxEMC] perBullet<=0 -> returning baseValue {}", baseValue);
         return baseValue;
     }
 
