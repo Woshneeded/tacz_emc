@@ -14,8 +14,8 @@ A Forge 1.20.1 mod that connects [TaCZ (Timeless and Classics Guns)](https://www
 ## Features
 
 1. **Automatic pricing** — On startup, every Gun Smith Table recipe is read and priced from the sum of its ingredient EMC. Works for the official gun pack and third-party packs (datapack form) alike.
-2. **Decomposition learning** — Placing a fully configured gun (with attachments and loaded ammo) into the Transmutation Table also teaches each non-virtual installed attachment and the ammo type, so players can convert/replicate them individually afterwards.
-3. **Runtime EMC recalculation** — Attachments and loaded bullets count toward a gun's live EMC; a filled ammo box is priced as "empty box + bullet count × per-bullet value".
+2. **Decomposition learning** — Placing a fully configured gun (with attachments and loaded ammo) into the Transmutation Table also teaches each non-virtual installed attachment and the ammo type; a filled ammo box or ammo storage block (Ammo Storage Block) likewise teaches the empty container and every stored ammo type, so players can convert/replicate them individually afterwards.
+3. **Runtime EMC recalculation** — Attachments and loaded bullets count toward a gun's live EMC; a filled ammo box is priced as "empty box + bullet count × per-bullet value"; an ammo storage block (iron/gold/diamond tiers) is priced as "empty storage + Σ(stored ammo count × unit value)".
 
 ## How it works
 
@@ -178,7 +178,9 @@ and catches `ClassNotFoundException`.
 
 - Replicating a fully configured gun with an Energy Condenser yields only the bare gun
   (ProjectE replicates graph nodes; an attachment combination is not a node). Copy the
-  bare gun, attachments and ammo separately and assemble manually.
+  bare gun, attachments and ammo separately and assemble manually. Filled ammo boxes and
+  ammo storage blocks behave the same way: replication yields the empty container, and
+  the contents must be replicated and reloaded separately.
 - Guns with no recipe at all (e.g. loot-only weapons) get no EMC — by design.
 - "Pre-installed parts treated as 0-cost" applies only when the part has *no* recipe;
   a part with a recipe that is itself broken can still leave the gun without EMC
