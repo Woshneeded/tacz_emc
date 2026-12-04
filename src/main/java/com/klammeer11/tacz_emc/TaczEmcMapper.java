@@ -217,6 +217,14 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
             collector.setValueBefore(NSSItem.createItem(item), 1L);
         }
 
+        // The ammo box is crafted in a vanilla crafting table (ProjectE's own
+        // CraftingMapper prices its {Level:N} variants), so it never appears in
+        // gun smith table recipes and is missing from taczItems above. Without a
+        // bare-item value, ProjectE's getEmcValue returns 0 *before* running any
+        // NBT processor for a loaded ammo box (exact NBT node missing, bare item
+        // missing) — loaded boxes then show no EMC at all.
+        collector.setValueBefore(NSSItem.createItem(ModItems.AMMO_BOX.get()), 1L);
+
         // Add conversions for fake groups (multi-option ingredients)
         for (Map.Entry<NormalizedSimpleStack, List<ItemStack>> entry : fakeGroupOptions.entrySet()) {
             NormalizedSimpleStack fakeGroup = entry.getKey();
