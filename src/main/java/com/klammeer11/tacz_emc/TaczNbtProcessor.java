@@ -6,13 +6,16 @@ import com.tacz.guns.api.item.IAmmoBox;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
+import com.tacz.guns.block.AmmoStorageBlock;
 import com.tacz.guns.init.ModItems;
 import com.tacz.guns.resource.index.CommonGunIndex;
 import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.nbt.INBTProcessor;
 import moze_intel.projecte.emc.EMCMappingHandler;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -57,6 +60,11 @@ public class TaczNbtProcessor implements INBTProcessor {
         // Check if it's an ammo box
         if (stack.getItem() instanceof IAmmoBox) {
             return calculateAmmoBoxEmc(stack, info);
+        }
+
+        // Check if it's an ammo storage block item (carried with contents, shulker-box style)
+        if (stack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof AmmoStorageBlock) {
+            return calculateAmmoStorageEmc(stack, currentEmc);
         }
 
         // For ammo and attachments, just return the base value
@@ -212,6 +220,61 @@ public class TaczNbtProcessor implements INBTProcessor {
      * (e.g. bare AK-47) instead of the exact configured instance they picked up.
      * The live EMC of a configured gun is produced by recalculateEMC at query time.
      */
+    /**
+     * Live EMC of a carried ammo storage block: base (empty) value plus every stored
+     * ammo type priced by its unit value × stored count.
+     *
+     * <p>NBT format (verified against TaCZ 1.2.0 AmmoStorageBlockItem):
+     * {@code tag.BlockEntityTag.Entries = [ {Stack: <full ammo stack>, Count: <long>}, ... ]}
+     * — Count is the real stored amount (may exceed a single stack's max size).
+     *
+     * <p>The base value is the caller-provided {@code currentEmc}, which NBTManager has
+     * already resolved to the bare block item's price (the crafting-table recipe value
+     * of the empty storage, per material tier). No bare-item fallback is registered by
+     * our mapper — ProjectE's own CraftingMapper prices the empty storages, and a
+     * setValueBefore here would override that real price with an arbitrary constant.
+     */
+    private long calculateAmmoStorageEmc(ItemStack stack, long currentEmc) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null) {
+            return currentEmc;
+        }
+
+        CompoundTag beTag = tag.getCompound("BlockEntityTag");
+        if (!beTag.contains("Entries")) {
+            TaczEmcMod.LOGGER.info("[AmmoStorageEMC] no Entries -> returning base {}", currentEmc);
+            return currentEmc;
+        }
+
+        ListTag entries = beTag.getList("Entries", 10);
+        long total = currentEmc;
+
+        for (int i = 0; i < entries.size(); i++) {
+            CompoundTag entry = entries.getCompound(i);
+            CompoundTag ammoStackTag = entry.getCompound("Stack");
+            String ammoId = ammoStackTag.getCompound("tag").getString("AmmoId");
+            long count = entry.getLong("Count");
+
+            if (ammoId.isEmpty() || count <= 0) {
+                continue;
+            }
+
+            CompoundTag ammoIdentity = new CompoundTag();
+            ammoIdentity.putString("AmmoId", ammoId);
+            ItemInfo ammoInfo = ItemInfo.fromItem(ModItems.AMMO.get(), ammoIdentity);
+            long perBullet = EMCMappingHandler.getStoredEmcValue(ammoInfo);
+            TaczEmcMod.LOGGER.info("[AmmoStorageEMC] ammoId={}, count={}, perBullet={} (query: tacz:ammo{})",
+                    ammoId, count, perBullet, ammoIdentity);
+
+            if (perBullet > 0) {
+                total = Math.addExact(total, Math.multiplyExact(perBullet, count));
+            }
+        }
+
+        TaczEmcMod.LOGGER.info("[AmmoStorageEMC] -> returning {}", total);
+        return total;
+    }
+
     @Override
     public CompoundTag getPersistentNBT(ItemInfo info) {
         ItemStack stack = info.createStack();

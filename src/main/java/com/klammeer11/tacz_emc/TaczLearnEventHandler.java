@@ -5,6 +5,7 @@ import com.tacz.guns.api.item.IAmmoBox;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.IAttachment;
 import com.tacz.guns.api.item.attachment.AttachmentType;
+import com.tacz.guns.block.AmmoStorageBlock;
 import com.tacz.guns.init.ModItems;
 import com.tacz.guns.resource.index.CommonGunIndex;
 import moze_intel.projecte.api.ItemInfo;
@@ -12,7 +13,9 @@ import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.event.PlayerAttemptLearnEvent;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -62,6 +65,9 @@ public class TaczLearnEventHandler {
         } else if (sourceStack.getItem() instanceof IAmmoBox) {
             // Loaded ammo boxes decompose too: learning a filled box also learns its ammo type
             extractAmmoBoxContents(sourceStack, componentsToLearn);
+        } else if (sourceStack.getItem() instanceof BlockItem blockItem && blockItem.getBlock() instanceof AmmoStorageBlock) {
+            // Ammo storage blocks decompose: learning a filled storage also learns every stored ammo type
+            extractAmmoStorageContents(sourceStack, componentsToLearn);
         } else {
             return; // Neither a gun nor an ammo box, nothing to do
         }
@@ -220,5 +226,44 @@ public class TaczLearnEventHandler {
 
         componentsToLearn.add(ammoStack);
         TaczEmcMod.LOGGER.debug("Extracted ammo box contents: {} (count: {})", ammoId, ammoCount);
+    }
+
+    /**
+     * A filled ammo storage block decomposes into: the empty storage itself (learned by
+     * ProjectE as the bare block item) plus every stored ammo type (one entry each,
+     * regardless of stored counts). NBT format mirrors AmmoStorageBlockItem:
+     * {@code tag.BlockEntityTag.Entries = [ {Stack: <full ammo stack>}, ... ]}.
+     */
+    private static void extractAmmoStorageContents(ItemStack sourceStack, List<ItemStack> componentsToLearn) {
+        CompoundTag tag = sourceStack.getTag();
+        if (tag == null) {
+            return;
+        }
+
+        CompoundTag beTag = tag.getCompound("BlockEntityTag");
+        if (!beTag.contains("Entries")) {
+            return;
+        }
+
+        ListTag entries = beTag.getList("Entries", 10);
+        for (int i = 0; i < entries.size(); i++) {
+            String ammoId = entries.getCompound(i).getCompound("Stack").getCompound("tag").getString("AmmoId");
+            if (ammoId.isEmpty()) {
+                continue;
+            }
+
+            ResourceLocation id = ResourceLocation.tryParse(ammoId);
+            if (id == null) {
+                continue;
+            }
+
+            ItemStack ammoStack = new ItemStack(ModItems.AMMO.get());
+            CompoundTag identityNbt = new CompoundTag();
+            identityNbt.putString("AmmoId", id.toString());
+            ammoStack.setTag(identityNbt);
+
+            componentsToLearn.add(ammoStack);
+            TaczEmcMod.LOGGER.debug("Extracted ammo storage content: {}", id);
+        }
     }
 }
