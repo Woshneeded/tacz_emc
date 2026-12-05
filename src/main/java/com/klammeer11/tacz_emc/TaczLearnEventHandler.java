@@ -204,11 +204,11 @@ public class TaczLearnEventHandler {
         identityNbt.putString("AmmoId", ammoId.toString());
         ammoStack.setTag(identityNbt);
 
-        // Only learn ammo types that have a price — recipe-less ammo is a consumable
+        // Only learn ammo types that have a price - recipe-less ammo is a consumable
         // that vanishes with the gun; teaching a dead knowledge entry adds no value.
         long identityValue = EMCMappingHandler.getStoredEmcValue(ItemInfo.fromStack(ammoStack));
         if (identityValue <= 0) {
-            TaczEmcMod.LOGGER.info("Recipe-less ammo {} not learned (vanishes with the gun)", ammoId);
+            TaczEmcMod.LOGGER.debug("Recipe-less ammo {} not learned (vanishes with the gun)", ammoId);
             return;
         }
 
@@ -249,9 +249,9 @@ public class TaczLearnEventHandler {
         identityNbt.putString("AmmoId", ammoId.toString());
         ammoStack.setTag(identityNbt);
 
-        // Only learn priced ammo types — recipe-less ammo would be a dead knowledge entry.
+        // Only learn priced ammo types - recipe-less ammo would be a dead knowledge entry.
         if (EMCMappingHandler.getStoredEmcValue(ItemInfo.fromStack(ammoStack)) <= 0) {
-            TaczEmcMod.LOGGER.info("Recipe-less ammo box content {} not learned", ammoId);
+            TaczEmcMod.LOGGER.debug("Recipe-less ammo box content {} not learned", ammoId);
             return;
         }
 
@@ -293,9 +293,9 @@ public class TaczLearnEventHandler {
             identityNbt.putString("AmmoId", id.toString());
             ammoStack.setTag(identityNbt);
 
-            // Only learn priced ammo types — recipe-less ammo would be a dead knowledge entry.
+            // Only learn priced ammo types - recipe-less ammo would be a dead knowledge entry.
             if (EMCMappingHandler.getStoredEmcValue(ItemInfo.fromStack(ammoStack)) <= 0) {
-                TaczEmcMod.LOGGER.info("Recipe-less ammo storage content {} not learned", id);
+                TaczEmcMod.LOGGER.debug("Recipe-less ammo storage content {} not learned", id);
                 continue;
             }
 

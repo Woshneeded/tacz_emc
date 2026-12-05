@@ -13,8 +13,8 @@ A Forge 1.20.1 mod that connects [TaCZ (Timeless and Classics Guns)](https://www
 
 ## Features
 
-1. **Automatic pricing** — On startup, every Gun Smith Table recipe is read and priced from the sum of its ingredient EMC. Works for the official gun pack and third-party packs (datapack form) alike.
-2. **Decomposition learning** — Placing a fully configured gun (with attachments and loaded ammo) into the Transmutation Table also teaches each non-virtual installed attachment and the ammo type; a filled ammo box or ammo storage block (Ammo Storage Block) likewise teaches the empty container and every stored ammo type, so players can convert/replicate them individually afterwards.
+1. **Automatic pricing** — On startup, every Gun Smith Table recipe is read and priced from the sum of its ingredient EMC. Works for the official gun pack and third-party packs (datapack form) alike. **Conversion recipes from the vanilla crafting table** (gun variants, attachment upgrade chains) are priced too.
+2. **Decomposition learning** — Placing a fully configured gun (with attachments and loaded ammo) into the Transmutation Table also teaches each non-virtual installed attachment and the ammo type; a filled ammo box or ammo storage block (Ammo Storage Block) likewise teaches the empty container and every stored ammo type, so players can convert/replicate them individually afterwards. **Recipe-less attachments are physically returned to the player's inventory** instead of vanishing with the gun (they cannot be replicated, so a dead knowledge entry would be pointless).
 3. **Runtime EMC recalculation** — Attachments and loaded bullets count toward a gun's live EMC; a filled ammo box is priced as "empty box + bullet count × per-bullet value"; an ammo storage block (iron/gold/diamond tiers) is priced as "empty storage + Σ(stored ammo count × unit value)".
 
 ## How it works
@@ -185,6 +185,15 @@ and catches `ClassNotFoundException`.
 - "Pre-installed parts treated as 0-cost" applies only when the part has *no* recipe;
   a part with a recipe that is itself broken can still leave the gun without EMC
   (rare; check the logs).
+- **Guns whose pre-installed contents are worth far more than their recipe materials get
+  no EMC.** A few guns (e.g. the Type 46 flamethrower from the apocalypse pack) come with
+  a large amount of priced content pre-loaded (80 fuel cans). The ProjectE solver then
+  resolves the output to a negative value and drops the whole conversion — this is
+  ProjectE's anti-arbitrage protection (dismantling the gun would be infinitely more
+  profitable than its materials) and is correct behavior. This mod does not override it.
+- Recipe-less attachments that are *already in the player's knowledge* do not trigger the
+  return-to-inventory logic again on later decompositions (ProjectE's event only fires on
+  first-time learning) — such a part vanishes with the gun.
 
 ## Authors and division of labor
 

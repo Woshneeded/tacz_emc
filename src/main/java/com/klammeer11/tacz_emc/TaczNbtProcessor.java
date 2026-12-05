@@ -165,13 +165,11 @@ public class TaczNbtProcessor implements INBTProcessor {
     private long calculateAmmoBoxEmc(ItemStack stack, ItemInfo info) {
         CompoundTag tag = stack.getTag();
         if (tag == null) {
-            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] no tag -> returning 0");
             return 0;
         }
 
         // Creative boxes are worth 0
         if (tag.getBoolean("Creative") || tag.getBoolean("AllTypeCreative")) {
-            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] creative box -> returning 0");
             return 0;
         }
 
@@ -182,24 +180,20 @@ public class TaczNbtProcessor implements INBTProcessor {
 
         ItemInfo baseInfo = ItemInfo.fromItem(stack.getItem(), identityNbt);
         long baseValue = EMCMappingHandler.getStoredEmcValue(baseInfo);
-        TaczEmcMod.LOGGER.info("[AmmoBoxEMC] level={}, baseValue={}, fullNBT={}", level, baseValue, tag);
 
         if (baseValue <= 0) {
-            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] baseValue<=0 -> returning 0");
             return 0;
         }
 
         // Get ammo count
         int ammoCount = tag.getInt("AmmoCount");
         if (ammoCount <= 0) {
-            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] ammoCount={} -> returning baseValue {}", ammoCount, baseValue);
             return baseValue;
         }
 
         // Look up per-bullet value
         String ammoIdStr = tag.getString("AmmoId");
         if (ammoIdStr.isEmpty()) {
-            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] empty AmmoId -> returning baseValue {}", baseValue);
             return baseValue;
         }
 
@@ -207,25 +201,14 @@ public class TaczNbtProcessor implements INBTProcessor {
         ammoIdentityNbt.putString("AmmoId", ammoIdStr);
         ItemInfo ammoInfo = ItemInfo.fromItem(ModItems.AMMO.get(), ammoIdentityNbt);
         long perBulletValue = EMCMappingHandler.getStoredEmcValue(ammoInfo);
-        TaczEmcMod.LOGGER.info("[AmmoBoxEMC] ammoId={}, count={}, perBullet={} (query: tacz:ammo{})",
-                ammoIdStr, ammoCount, perBulletValue, ammoIdentityNbt);
 
         if (perBulletValue > 0) {
-            long total = Math.addExact(baseValue, Math.multiplyExact(perBulletValue, ammoCount));
-            TaczEmcMod.LOGGER.info("[AmmoBoxEMC] -> returning {}", total);
-            return total;
+            return Math.addExact(baseValue, Math.multiplyExact(perBulletValue, ammoCount));
         }
 
-        TaczEmcMod.LOGGER.info("[AmmoBoxEMC] perBullet<=0 -> returning baseValue {}", baseValue);
         return baseValue;
     }
 
-    /**
-     * Strip runtime NBT down to identity-only NBT. ProjectE stores learned knowledge
-     * per (item, persistent NBT) pair, so this makes every player learn the *model*
-     * (e.g. bare AK-47) instead of the exact configured instance they picked up.
-     * The live EMC of a configured gun is produced by recalculateEMC at query time.
-     */
     /**
      * Live EMC of a carried ammo storage block: base (empty) value plus every stored
      * ammo type priced by its unit value × stored count.
@@ -248,7 +231,6 @@ public class TaczNbtProcessor implements INBTProcessor {
 
         CompoundTag beTag = tag.getCompound("BlockEntityTag");
         if (!beTag.contains("Entries")) {
-            TaczEmcMod.LOGGER.info("[AmmoStorageEMC] no Entries -> returning base {}", currentEmc);
             return currentEmc;
         }
 
@@ -269,18 +251,21 @@ public class TaczNbtProcessor implements INBTProcessor {
             ammoIdentity.putString("AmmoId", ammoId);
             ItemInfo ammoInfo = ItemInfo.fromItem(ModItems.AMMO.get(), ammoIdentity);
             long perBullet = EMCMappingHandler.getStoredEmcValue(ammoInfo);
-            TaczEmcMod.LOGGER.info("[AmmoStorageEMC] ammoId={}, count={}, perBullet={} (query: tacz:ammo{})",
-                    ammoId, count, perBullet, ammoIdentity);
 
             if (perBullet > 0) {
                 total = Math.addExact(total, Math.multiplyExact(perBullet, count));
             }
         }
 
-        TaczEmcMod.LOGGER.info("[AmmoStorageEMC] -> returning {}", total);
         return total;
     }
 
+    /**
+     * Strip runtime NBT down to identity-only NBT. ProjectE stores learned knowledge
+     * per (item, persistent NBT) pair, so this makes every player learn the *model*
+     * (e.g. bare AK-47) instead of the exact configured instance they picked up.
+     * The live EMC of a configured gun is produced by recalculateEMC at query time.
+     */
     @Override
     public CompoundTag getPersistentNBT(ItemInfo info) {
         ItemStack stack = info.createStack();

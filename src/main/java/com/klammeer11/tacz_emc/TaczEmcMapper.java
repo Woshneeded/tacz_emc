@@ -144,7 +144,7 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
             if (isSelfReferencing(
                     recipe.getInputs().stream().map(GunSmithTableIngredient::getIngredient).collect(java.util.stream.Collectors.toList()),
                     output, identityNbt)) {
-                TaczEmcMod.LOGGER.info("Skipping self-referencing recipe {} (output identity appears bare or identical in ingredients)", recipe.getId());
+                TaczEmcMod.LOGGER.debug("Skipping self-referencing recipe {} (output identity appears bare or identical in ingredients)", recipe.getId());
                 skipped++;
                 continue;
             }
@@ -172,33 +172,15 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
             handlePreinstalledContents(output, ingredients, producibleIds);
 
             // Add the conversion: output * count -> ingredients
+            // NOTE: if preinstalled contents (e.g. 80 pre-loaded fuel cans) are worth far more
+            // than the recipe materials, the solver resolves this output to a NEGATIVE value and
+            // ProjectE drops it entirely (anti-exploit) — such guns legitimately show no EMC.
             int outputCount = output.getCount();
             collector.addConversion(outputCount, outputKey, ingredients);
             mapped++;
 
-            // Check if this is one of the problematic recipes that need detailed logging
-            String recipeId = recipe.getId().toString();
-            boolean needsDetailedLog = recipeId.contains("mg0815") || recipeId.contains("chauchat") ||
-                                      recipeId.contains("lewis") || recipeId.contains("f_faust") ||
-                                      recipeId.contains("ef46") || recipeId.contains("syringe");
-
-            // Log with info level for ammo to help diagnose EMC calculation issues
-            if (identityNbt.contains("AmmoId")) {
-                TaczEmcMod.LOGGER.info("Mapped ammo recipe {}: {} (AmmoId: {}) x{} from {} ingredients",
-                        recipe.getId(), output.getItem(), identityNbt.getString("AmmoId"),
-                        outputCount, ingredients.size());
-            } else if (needsDetailedLog) {
-                TaczEmcMod.LOGGER.info("Mapped recipe {}: {} x{} from {} ingredients",
-                        recipe.getId(), outputKey, outputCount, ingredients.size());
-                // Output detailed ingredient list
-                TaczEmcMod.LOGGER.info("  Recipe {} ingredients:", recipe.getId());
-                for (Map.Entry<NormalizedSimpleStack, Integer> entry : ingredients.entrySet()) {
-                    TaczEmcMod.LOGGER.info("    - {} x{}", entry.getKey(), entry.getValue());
-                }
-            } else {
-                TaczEmcMod.LOGGER.debug("Mapped recipe {}: {} x{} from {} ingredients",
-                        recipe.getId(), outputKey, outputCount, ingredients.size());
-            }
+            TaczEmcMod.LOGGER.debug("Mapped recipe {}: {} x{} from {} ingredients",
+                    recipe.getId(), outputKey, outputCount, ingredients.size());
         }
 
         // Set fallback value for bare items
@@ -414,7 +396,7 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
                 }
 
                 if (isSelfReferencing(recipe.getIngredients(), output, identityNbt)) {
-                    TaczEmcMod.LOGGER.info("Skipping self-referencing crafting recipe {}", recipe.getId());
+                    TaczEmcMod.LOGGER.debug("Skipping self-referencing crafting recipe {}", recipe.getId());
                     skipped++;
                     continue;
                 }
@@ -432,7 +414,7 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
                 taczItems.add(output.getItem());
                 mapped++;
 
-                TaczEmcMod.LOGGER.info("Mapped crafting recipe {}: {} x{} from {} ingredients",
+                TaczEmcMod.LOGGER.debug("Mapped crafting recipe {}: {} x{} from {} ingredients",
                         recipe.getId(), NSSItem.createItem(output.getItem(), identityNbt), output.getCount(), ingredients.size());
             } catch (Exception e) {
                 skipped++;
