@@ -67,9 +67,15 @@ public class TaczNbtProcessor implements INBTProcessor {
             return calculateAmmoStorageEmc(stack, currentEmc);
         }
 
-        // For ammo and attachments, just return the base value
-        // (they don't have dynamic NBT beyond their identity)
-        return currentEmc;
+        // Attachments, ammo and lrtactical items: price by their identity node.
+        // Items with a recipe have their identity node valued by the mapper (real price);
+        // recipe-less items resolve to 0 here, which ProjectE treats as "no EMC" —
+        // preventing the 1-EMC exploit for recipe-less attachments/ammo.
+        CompoundTag identity = getPersistentNBT(info);
+        if (identity == null) {
+            return currentEmc;
+        }
+        return EMCMappingHandler.getStoredEmcValue(ItemInfo.fromItem(stack.getItem(), identity));
     }
 
     private long calculateGunEmc(ItemStack stack, IGun gun, ItemInfo info) {

@@ -12,9 +12,11 @@ import moze_intel.projecte.api.ItemInfo;
 import moze_intel.projecte.api.ProjectEAPI;
 import moze_intel.projecte.api.capabilities.IKnowledgeProvider;
 import moze_intel.projecte.api.event.PlayerAttemptLearnEvent;
+import moze_intel.projecte.emc.EMCMappingHandler;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -58,7 +60,7 @@ public class TaczLearnEventHandler {
             }
 
             // Extract attachments
-            extractAttachments(gun, sourceStack, componentsToLearn);
+            extractAttachments(gun, sourceStack, event.getPlayer(), componentsToLearn);
 
             // Extract ammo
             extractAmmo(gun, sourceStack, gunId, componentsToLearn);
@@ -112,9 +114,16 @@ public class TaczLearnEventHandler {
     }
 
     /**
-     * Extract attachments from the gun and add them to the components list.
+     * Extract attachments from the gun:
+     * <ul>
+     *   <li>recipe-less attachments (identity node has no EMC value) are returned to the
+     *       player's inventory — they would otherwise vanish with the gun and cannot be
+     *       replicated (no recipe),</li>
+     *   <li>attachments with a recipe are queued for knowledge learning.</li>
+     * </ul>
      */
-    private static void extractAttachments(IGun gun, ItemStack sourceStack, List<ItemStack> componentsToLearn) {
+    private static void extractAttachments(IGun gun, ItemStack sourceStack, Player player,
+                                           List<ItemStack> componentsToLearn) {
         for (AttachmentType type : AttachmentType.values()) {
             if (type == AttachmentType.NONE) {
                 continue;
@@ -149,8 +158,16 @@ public class TaczLearnEventHandler {
             identityNbt.putString("AttachmentId", attId.toString());
             attachmentStack.setTag(identityNbt);
 
-            componentsToLearn.add(attachmentStack);
-            TaczEmcMod.LOGGER.debug("Extracted attachment: {} ({})", attId, type);
+            long identityValue = EMCMappingHandler.getStoredEmcValue(ItemInfo.fromStack(attachmentStack));
+            if (identityValue > 0) {
+                componentsToLearn.add(attachmentStack);
+                TaczEmcMod.LOGGER.debug("Extracted attachment: {} ({})", attId, type);
+            } else {
+                // Recipe-less: the physical part would vanish with the gun and can never be
+                // replicated — hand it back instead of teaching a dead knowledge entry.
+                returnToPlayer(player, attachment);
+                TaczEmcMod.LOGGER.info("Recipe-less attachment {} returned to player inventory", attId);
+            }
         }
     }
 
@@ -186,6 +203,14 @@ public class TaczLearnEventHandler {
         CompoundTag identityNbt = new CompoundTag();
         identityNbt.putString("AmmoId", ammoId.toString());
         ammoStack.setTag(identityNbt);
+
+        // Only learn ammo types that have a price — recipe-less ammo is a consumable
+        // that vanishes with the gun; teaching a dead knowledge entry adds no value.
+        long identityValue = EMCMappingHandler.getStoredEmcValue(ItemInfo.fromStack(ammoStack));
+        if (identityValue <= 0) {
+            TaczEmcMod.LOGGER.info("Recipe-less ammo {} not learned (vanishes with the gun)", ammoId);
+            return;
+        }
 
         componentsToLearn.add(ammoStack);
         TaczEmcMod.LOGGER.debug("Extracted ammo: {} (count: {})", ammoId, ammoCount);
@@ -223,6 +248,12 @@ public class TaczLearnEventHandler {
         CompoundTag identityNbt = new CompoundTag();
         identityNbt.putString("AmmoId", ammoId.toString());
         ammoStack.setTag(identityNbt);
+
+        // Only learn priced ammo types — recipe-less ammo would be a dead knowledge entry.
+        if (EMCMappingHandler.getStoredEmcValue(ItemInfo.fromStack(ammoStack)) <= 0) {
+            TaczEmcMod.LOGGER.info("Recipe-less ammo box content {} not learned", ammoId);
+            return;
+        }
 
         componentsToLearn.add(ammoStack);
         TaczEmcMod.LOGGER.debug("Extracted ammo box contents: {} (count: {})", ammoId, ammoCount);
@@ -262,8 +293,23 @@ public class TaczLearnEventHandler {
             identityNbt.putString("AmmoId", id.toString());
             ammoStack.setTag(identityNbt);
 
+            // Only learn priced ammo types — recipe-less ammo would be a dead knowledge entry.
+            if (EMCMappingHandler.getStoredEmcValue(ItemInfo.fromStack(ammoStack)) <= 0) {
+                TaczEmcMod.LOGGER.info("Recipe-less ammo storage content {} not learned", id);
+                continue;
+            }
+
             componentsToLearn.add(ammoStack);
             TaczEmcMod.LOGGER.debug("Extracted ammo storage content: {}", id);
+        }
+    }
+
+    /**
+     * Add an item stack to the player's inventory; drops it on the ground if full.
+     */
+    private static void returnToPlayer(Player player, ItemStack stack) {
+        if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
         }
     }
 }

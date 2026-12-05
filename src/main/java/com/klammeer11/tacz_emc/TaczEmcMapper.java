@@ -24,6 +24,9 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
+import net.minecraft.world.item.crafting.RecipeType;
 
 import java.util.*;
 
@@ -138,22 +141,9 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
             //   - candidate identity == output identity  -> true self-reference ("itself + stuff -> itself")
             //   - candidate is bare (no identity) of the same item -> "any variant" material, unpriceable
             //   - candidate with a DIFFERENT identity (base gun, lower mag tier, material ammo) -> legit
-            boolean skipRecipe = false;
-            outer:
-            for (GunSmithTableIngredient gsIngredient : recipe.getInputs()) {
-                for (ItemStack candidate : gsIngredient.getIngredient().getItems()) {
-                    CompoundTag candidateIdentity = extractIdentityNbt(candidate);
-                    if (candidateIdentity != null && candidateIdentity.equals(identityNbt)) {
-                        skipRecipe = true;
-                        break outer;
-                    }
-                    if (candidateIdentity == null && candidate.getItem() == output.getItem()) {
-                        skipRecipe = true;
-                        break outer;
-                    }
-                }
-            }
-            if (skipRecipe) {
+            if (isSelfReferencing(
+                    recipe.getInputs().stream().map(GunSmithTableIngredient::getIngredient).collect(java.util.stream.Collectors.toList()),
+                    output, identityNbt)) {
                 TaczEmcMod.LOGGER.info("Skipping self-referencing recipe {} (output identity appears bare or identical in ingredients)", recipe.getId());
                 skipped++;
                 continue;
@@ -224,6 +214,13 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
         // NBT processor for a loaded ammo box (exact NBT node missing, bare item
         // missing) — loaded boxes then show no EMC at all.
         collector.setValueBefore(NSSItem.createItem(ModItems.AMMO_BOX.get()), 1L);
+
+        // Second pass: vanilla crafting recipes whose output is a TaCZ item.
+        // Gun packs use plain crafting tables for "rework" recipes (e.g. sfms:tcg5 -> tcg5ich),
+        // attachment upgrade chains and some ammo recipes. ProjectE's own CraftingMapper
+        // prices those under FULL-NBT output nodes, which never match a player's actual stack —
+        // identity-NBT conversions registered here make them resolvable by our NBTProcessor.
+        scanVanillaCraftingRecipes(collector, recipeManager, registryAccess, taczItems, fakeGroups, fakeGroupOptions);
 
         // Add conversions for fake groups (multi-option ingredients)
         for (Map.Entry<NormalizedSimpleStack, List<ItemStack>> entry : fakeGroupOptions.entrySet()) {
@@ -354,6 +351,96 @@ public class TaczEmcMapper implements IEMCMapper<NormalizedSimpleStack, Long> {
             // Add the fake group to this recipe's ingredients
             ingredients.merge(fakeGroup, count, Integer::sum);
         }
+    }
+
+    /**
+     * Identity-level self-reference / ambiguity check shared by both scan passes.
+     *   - candidate identity == output identity  -> true self-reference ("itself + stuff -> itself")
+     *   - candidate is bare (no identity) of the same item -> "any variant" material, unpriceable
+     *   - candidate with a DIFFERENT identity (base gun, lower mag tier, material ammo) -> legit
+     */
+    private boolean isSelfReferencing(java.util.List<Ingredient> ingredients, ItemStack output, CompoundTag outputIdentity) {
+        for (Ingredient ingredient : ingredients) {
+            for (ItemStack candidate : ingredient.getItems()) {
+                CompoundTag candidateIdentity = extractIdentityNbt(candidate);
+                if (candidateIdentity != null && candidateIdentity.equals(outputIdentity)) {
+                    return true;
+                }
+                if (candidateIdentity == null && candidate.getItem() == output.getItem()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Second scan pass: vanilla crafting recipes producing TaCZ items.
+     *
+     * <p>Gun packs register plain crafting-table recipes for gun reworks (e.g.
+     * {@code sfms:tcg5 -> sfms:tcg5ich}), attachment upgrade chains and some ammo recipes.
+     * ProjectE's own CraftingMapper prices those under FULL-NBT output nodes, which never
+     * match a player's actual stack — identity-NBT conversions registered here make them
+     * resolvable by our NBTProcessor.
+     *
+     * <p>Exclusions mirroring the gun smith table pass: self-referencing recipes, and
+     * ammo boxes (theirs is handled by CraftingMapper's {Level:N} pricing plus the
+     * bare-item fallback — a rework recipe must not re-price the {Level:N} node).
+     */
+    private void scanVanillaCraftingRecipes(IMappingCollector<NormalizedSimpleStack, Long> collector,
+                                            RecipeManager recipeManager,
+                                            RegistryAccess registryAccess,
+                                            Set<Item> taczItems,
+                                            Map<List<String>, NormalizedSimpleStack> fakeGroups,
+                                            Map<NormalizedSimpleStack, List<ItemStack>> fakeGroupOptions) {
+        int mapped = 0;
+        int skipped = 0;
+
+        for (Recipe<?> recipe : recipeManager.getAllRecipesFor(RecipeType.CRAFTING)) {
+            try {
+                ItemStack output = recipe.getResultItem(registryAccess);
+                if (output.isEmpty()) {
+                    continue;
+                }
+
+                CompoundTag identityNbt = extractIdentityNbt(output);
+                if (identityNbt == null) {
+                    continue; // not a TaCZ item — CraftingMapper already owns these
+                }
+
+                if (output.getItem() instanceof IAmmoBox) {
+                    skipped++; // never re-price the {Level:N} node from rework recipes
+                    continue;
+                }
+
+                if (isSelfReferencing(recipe.getIngredients(), output, identityNbt)) {
+                    TaczEmcMod.LOGGER.info("Skipping self-referencing crafting recipe {}", recipe.getId());
+                    skipped++;
+                    continue;
+                }
+
+                Map<NormalizedSimpleStack, Integer> ingredients = new HashMap<>();
+                for (Ingredient ingredient : recipe.getIngredients()) {
+                    convertIngredient(ingredient, 1, ingredients, fakeGroups, fakeGroupOptions);
+                }
+                if (ingredients.isEmpty()) {
+                    skipped++;
+                    continue;
+                }
+
+                collector.addConversion(output.getCount(), NSSItem.createItem(output.getItem(), identityNbt), ingredients);
+                taczItems.add(output.getItem());
+                mapped++;
+
+                TaczEmcMod.LOGGER.info("Mapped crafting recipe {}: {} x{} from {} ingredients",
+                        recipe.getId(), NSSItem.createItem(output.getItem(), identityNbt), output.getCount(), ingredients.size());
+            } catch (Exception e) {
+                skipped++;
+                TaczEmcMod.LOGGER.warn("Failed to process crafting recipe {}: {}", recipe.getId(), e.getMessage());
+            }
+        }
+
+        TaczEmcMod.LOGGER.info("TaCZ crafting recipe scan: mapped {}, skipped {}", mapped, skipped);
     }
 
     /**
